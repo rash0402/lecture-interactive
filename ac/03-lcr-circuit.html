@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCR 回路インタラクティブ — AC-03</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsxgraph@1.10.1/distrib/jsxgraph.css">
+<script src="https://cdn.jsdelivr.net/npm/jsxgraph@1.10.1/distrib/jsxgraphcore.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --accent: #2563eb;
+    --accent-dark: #1e40af;
+    --border: #d4d4d8;
+    --bg: #fff;
+    --muted: #6b7280;
+  }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg);
+    font-family: -apple-system, "Helvetica Neue", "Hiragino Sans", "Meiryo UI", sans-serif;
+    color: #18181b;
+    overflow-x: hidden;
+  }
+  .wrap { padding: 12px 16px; max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 16px; margin: 0 0 8px; color: #27272a; font-weight: 600; }
+  .eq { font-size: 14px; color: var(--muted); margin-bottom: 12px; font-style: italic; }
+  .panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .panel {
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; background: #fafafa;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .panel h2 { font-size: 12px; margin: 0 0 6px; color: var(--muted); font-weight: 500; }
+  #canvas-host { display: flex; justify-content: center; overflow: hidden; }
+  #graph {
+    width: 100%; height: 300px; background: #fff; border-radius: 4px;
+    overflow: hidden; position: relative;
+  }
+  .tw-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 6px; font-size: 12px; color: #3f3f46;
+  }
+  .tw-row input[type=range] { flex: 1; }
+  .legend {
+    display: flex; gap: 12px; flex-wrap: wrap;
+    font-size: 12px; margin-bottom: 4px; color: #3f3f46;
+  }
+  .legend label {
+    display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; user-select: none;
+  }
+  .legend input[type=checkbox] { margin: 0 2px 0 0; }
+  .swatch {
+    display: inline-block; width: 14px; height: 3px;
+    vertical-align: middle; margin-right: 2px;
+  }
+  .swatch.dashed {
+    background: repeating-linear-gradient(to right,
+      #ff7f0e 0, #ff7f0e 4px, transparent 4px, transparent 7px) !important;
+  }
+
+  .controls {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 16px; margin-bottom: 10px;
+  }
+  .slider-group label {
+    display: flex; justify-content: space-between;
+    font-size: 13px; margin-bottom: 4px; color: #3f3f46;
+  }
+  .slider-group .v { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent-dark); }
+  .slider-group input[type=range] { width: 100%; }
+
+  .button-row {
+    display: flex; gap: 8px; justify-content: center;
+    margin-top: 8px; flex-wrap: wrap;
+  }
+  button {
+    padding: 8px 18px; font-size: 14px;
+    border: 1px solid #a1a1aa; background: #f4f4f5;
+    border-radius: 6px; cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  button:hover { background: #e4e4e7; }
+  button.active {
+    background: var(--accent); color: white;
+    border-color: var(--accent-dark);
+  }
+  button.reset { margin-left: 12px; background: #fff5f5; border-color: #fca5a5; color: #b91c1c; }
+  button.reset:hover { background: #fee2e2; }
+
+  .info {
+    margin-top: 10px; padding: 8px 12px;
+    background: #f4f4f5; border-radius: 6px;
+    font-size: 13px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .info .mode { font-weight: 600; margin-left: 8px; }
+  .mode-ok { color: #15803d; }
+  .mode-osc { color: #c2410c; }
+  .mode-1st { color: #6d28d9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LCR 直列回路（2次系） — インタラクティブシミュレータ</h1>
+  <div class="eq">L·di(t)/dt + R·i(t) + v_C(t) = e(t)　 ⇔　 LC·v̈_C(t) + RC·v̇_C(t) + v_C(t) = e(t)</div>
+
+  <div class="panels">
+    <div class="panel">
+      <h2>回路アニメーション</h2>
+      <div id="canvas-host"></div>
+      <div class="tw-row" style="font-size:11px; color:#6b7280;">
+        <span id="time-info">T = 628 µs, dt = 5.2 µs</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>時刻歴グラフ</h2>
+      <div class="legend">
+        <label><input type="checkbox" id="show-x" checked><span class="swatch" style="background:#1f77b4"></span>v<sub>C</sub> [V]</label>
+        <label><input type="checkbox" id="show-v"><span class="swatch" style="background:#2ca02c"></span>v<sub>R</sub> = R·i [V]</label>
+        <label><input type="checkbox" id="show-a"><span class="swatch" style="background:#9467bd"></span>v<sub>L</sub> = L·di/dt [V]</label>
+        <label><input type="checkbox" id="show-u" checked><span class="swatch dashed" style="background:#ff7f0e"></span>e [V]</label>
+      </div>
+      <div id="graph" class="jxgbox"></div>
+      <div class="tw-row">
+        <label>時間窓</label>
+        <input type="range" id="tw-slider" min="2" max="30" step="1" value="10">
+        <span class="v" id="tw-val">10</span> 周期
+        <span id="tw-real" style="color:#6b7280; font-size:11px;">(6.28 ms)</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="slider-group">
+      <label>インダクタンス L <span class="v" id="m-val">10.0</span> mH</label>
+      <input type="range" id="m-slider" min="0" max="100" step="any" value="66.67">
+    </div>
+    <div class="slider-group">
+      <label>抵抗 R <span class="v" id="d-val">100</span> <span id="d-unit">Ω</span></label>
+      <input type="range" id="d-slider" min="0" max="1000" step="1" value="100">
+    </div>
+    <div class="slider-group">
+      <label>キャパシタンス C <span class="v" id="k-val">1.00</span> µF</label>
+      <input type="range" id="k-slider" min="0" max="100" step="any" value="50">
+    </div>
+  </div>
+
+  <div class="button-row">
+    <button id="u-neg">e = −10 V</button>
+    <button id="u-zero" class="active">e = 0</button>
+    <button id="u-pos">e = +10 V</button>
+    <button id="reset" class="reset">Reset</button>
+  </div>
+
+  <div class="info" id="info">
+    ω<sub>n</sub> = <span id="wn-val">10000 rad/s (= 1.59 kHz)</span>,
+    ζ = <span id="zeta-val">0.500</span>
+    <span class="mode" id="mode-val">不足減衰</span>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 状態と物理パラメータ（すべて SI 単位で内部計算）
+//   L [H], R [Ω], C [F], vC [V], iL [A], e [V], t [s]
+// ============================================================
+let L = 0.01;         // 10 mH
+let R = 100;          // 100 Ω
+let C = 1e-6;         // 1 µF
+let vC = 0, iL = 0;   // 状態：キャパシタ電圧、インダクタ電流
+let e = 0;            // 入力電圧
+let t = 0;
+let dt = 5.23e-6;     // 適応的に T_period/120 で更新（初期値は default 用）
+const stepsPerFrame = 4;
+let tWindowPeriods = 10;  // 表示する時間窓を「自然周期の倍数」で
+let tWindowSec = 6.28e-3; // 実時間換算（毎フレーム再計算）
+
+const history = { t: [0], vC: [0], vR: [0], vL: [0], e: [0] };
+
+// 各curveの可視状態
+const showFlags = { x: true, v: false, a: false, u: true };
+
+// ============================================================
+// 表示用ユニット変換（時間 / 電流の自動スケーリング）
+// ============================================================
+let timeScale = 1000;        // 内部 t[s] → 表示値（×1000 = ms）
+let timeUnit = 'ms';
+
+function recomputeTimeScaling() {
+  const T_period = 2 * Math.PI * Math.sqrt(Math.max(L * C, 1e-18));
+  // 1 周期あたり 30 表示フレーム（= 120 物理ステップ）を目標
+  // ただし dt は最大 1/(60×4) s でクランプ（実時間より速くしない）
+  dt = Math.min(T_period / 120, 1 / 240);
+  tWindowSec = T_period * tWindowPeriods;
+  if (T_period > 0.05) { timeScale = 1; timeUnit = 's'; }
+  else if (T_period > 5e-5) { timeScale = 1000; timeUnit = 'ms'; }
+  else if (T_period > 5e-8) { timeScale = 1e6; timeUnit = 'µs'; }
+  else { timeScale = 1e9; timeUnit = 'ns'; }
+  return T_period;
+}
+
+function fmtTime(s) {
+  const a = Math.abs(s);
+  if (a >= 0.05) return `${s.toFixed(3)} s`;
+  if (a >= 5e-5) return `${(s * 1e3).toFixed(3)} ms`;
+  if (a >= 5e-8) return `${(s * 1e6).toFixed(2)} µs`;
+  return `${(s * 1e9).toFixed(0)} ns`;
+}
+
+function fmtCurrent(a) {
+  const A = Math.abs(a);
+  if (A >= 0.1) return `${a.toFixed(3)} A`;
+  if (A >= 1e-4) return `${(a * 1e3).toFixed(2)} mA`;
+  if (A >= 1e-7) return `${(a * 1e6).toFixed(1)} µA`;
+  return `${(a * 1e9).toFixed(0)} nA`;
+}
+
+function fmtR(r) {
+  return r >= 1000 ? `${(r / 1000).toFixed(2)} kΩ` : `${r.toFixed(0)} Ω`;
+}
+
+function updateTimeInfoDisplay() {
+  const T = 2 * Math.PI * Math.sqrt(Math.max(L * C, 1e-18));
+  const tInfoEl = document.getElementById('time-info');
+  if (tInfoEl) tInfoEl.textContent = `T = ${fmtTime(T)}, dt = ${fmtTime(dt)}`;
+  const twRealEl = document.getElementById('tw-real');
+  if (twRealEl) twRealEl.textContent = `(${fmtTime(tWindowSec)})`;
+}
+
+// ============================================================
+// JSXGraph（時刻歴グラフ）
+// ============================================================
+const board = JXG.JSXGraph.initBoard('graph', {
+  boundingbox: [0, 2.5, 10, -2.5],  // 初期値（updateGraphDisplay で実値に更新）
+  axis: true,
+  showCopyright: false,
+  showNavigation: false,
+  defaultAxes: {
+    x: { ticks: { majorHeight: 6, drawLabels: true, label: { fontSize: 10, offset: [0, -2] } } },
+    y: { ticks: { majorHeight: 6, drawLabels: true, label: { fontSize: 10 } } }
+  },
+  pan: { enabled: false },
+  zoom: { enabled: false },
+  keepAspectRatio: false
+});
+const xCurve = board.create('curve', [[], []], {
+  strokeColor: '#1f77b4', strokeWidth: 2.5, name: 'vC'
+});
+const vCurve = board.create('curve', [[], []], {
+  strokeColor: '#2ca02c', strokeWidth: 1.8, name: 'vR', visible: false
+});
+const aCurve = board.create('curve', [[], []], {
+  strokeColor: '#9467bd', strokeWidth: 1.8, name: 'vL', visible: false
+});
+const uCurve = board.create('curve', [[], []], {
+  strokeColor: '#ff7f0e', strokeWidth: 1.5, dash: 2, name: 'e'
+});
+
+let yRange = 2.5;
+
+// ============================================================
+// 履歴記録
+// ============================================================
+let logCounter = 0;
+function logState() {
+  logCounter++;
+  if (logCounter % 4 !== 0) return;
+  // KVL に基づく各素子の電圧降下:
+  //   v_R = R·i  （抵抗）
+  //   v_L = L·di/dt = e − v_R − v_C （インダクタ、KVL より導出）
+  const vR = R * iL;
+  const vL = e - vR - vC;
+  history.t.push(t);
+  history.vC.push(vC);
+  history.vR.push(vR);
+  history.vL.push(vL);
+  history.e.push(e);
+  while (history.t.length > 0 && history.t[0] < t - tWindowSec) {
+    history.t.shift();
+    history.vC.shift();
+    history.vR.shift();
+    history.vL.shift();
+    history.e.shift();
+  }
+}
+
+// ============================================================
+// グラフ表示の更新
+// ============================================================
+let graphFrame = 0;
+function updateGraphDisplay() {
+  graphFrame++;
+  if (graphFrame % 2 !== 0) return;
+
+  // Y 軸スケール（全 curve とも V 単位なので素直に max を取れる）
+  let maxAbs = 1.2;
+  if (showFlags.x) for (const xi of history.vC) maxAbs = Math.max(maxAbs, Math.abs(xi));
+  if (showFlags.v) for (const xi of history.vR) maxAbs = Math.max(maxAbs, Math.abs(xi));
+  if (showFlags.a) for (const xi of history.vL) maxAbs = Math.max(maxAbs, Math.abs(xi));
+  if (showFlags.u) for (const xi of history.e)  maxAbs = Math.max(maxAbs, Math.abs(xi));
+  const yTarget = Math.max(1.2, maxAbs * 1.2);
+  if (yTarget > yRange) {
+    yRange = yTarget;
+  } else {
+    yRange += (yTarget - yRange) * 0.05;
+  }
+
+  // 時間軸を表示単位（s/ms/µs）にスケーリング
+  const ts = timeScale;
+  const tDispEnd = Math.max(t, tWindowSec) * ts;
+  const tDispStart = tDispEnd - tWindowSec * ts;
+  const dataXScaled = history.t.map(ti => ti * ts);
+
+  xCurve.dataX = dataXScaled;  xCurve.dataY = history.vC;
+  vCurve.dataX = dataXScaled;  vCurve.dataY = history.vR;
+  aCurve.dataX = dataXScaled;  aCurve.dataY = history.vL;
+  uCurve.dataX = dataXScaled;  uCurve.dataY = history.e;
+
+  board.setBoundingBox([tDispStart, yRange, tDispEnd, -yRange], false);
+  board.update();
+}
+
+// ============================================================
+// RK4 数値積分
+//   状態: (vC, iL)
+//   dvC/dt = iL / C
+//   diL/dt = (e - R·iL - vC) / L
+// ============================================================
+function deriv(vC_, iL_) {
+  return [iL_ / C, (e - R * iL_ - vC_) / L];
+}
+
+function rk4Step() {
+  const k1 = deriv(vC, iL);
+  const k2 = deriv(vC + 0.5 * dt * k1[0], iL + 0.5 * dt * k1[1]);
+  const k3 = deriv(vC + 0.5 * dt * k2[0], iL + 0.5 * dt * k2[1]);
+  const k4 = deriv(vC + dt * k3[0], iL + dt * k3[1]);
+  vC += (dt / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+  iL += (dt / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+  t += dt;
+
+  if (!isFinite(vC) || Math.abs(vC) > 1e6) { vC = 0; iL = 0; }
+}
+
+// ============================================================
+// 表示情報の更新
+// ============================================================
+function updateInfo() {
+  const omega_n = Math.sqrt(1 / Math.max(L * C, 1e-18));
+  const fn = omega_n / (2 * Math.PI);
+  const zeta = (C === 0 || L === 0) ? null : (R / 2) * Math.sqrt(C / L);
+  const wnEl = document.getElementById('wn-val');
+  const zEl  = document.getElementById('zeta-val');
+  const mEl  = document.getElementById('mode-val');
+
+  // ω_n を rad/s と Hz の両方で表示
+  wnEl.innerHTML = `${omega_n.toFixed(0)} rad/s (= ${fn >= 1000 ? (fn/1000).toFixed(2)+' kHz' : fn.toFixed(0)+' Hz'})`;
+  if (zeta === null) {
+    zEl.textContent = '—';
+    mEl.textContent = '—';
+    mEl.className = 'mode mode-1st';
+  } else {
+    zEl.textContent = zeta.toFixed(3);
+    if (Math.abs(zeta - 1) < 0.02) {
+      mEl.textContent = '臨界減衰';
+      mEl.className = 'mode mode-ok';
+    } else if (zeta < 1) {
+      mEl.textContent = '不足減衰（振動）';
+      mEl.className = 'mode mode-osc';
+    } else {
+      mEl.textContent = '過減衰';
+      mEl.className = 'mode mode-ok';
+    }
+  }
+}
+
+// ============================================================
+// p5.js（回路アニメーション）— instance mode
+// ============================================================
+const sketch = (p) => {
+  let W = 520;
+  const H = 320;
+
+  p.setup = () => {
+    const host = document.getElementById('canvas-host');
+    W = Math.max(360, Math.min(800, host.clientWidth - 4));
+    const cnv = p.createCanvas(W, H);
+    cnv.parent('canvas-host');
+  };
+
+  p.windowResized = () => {
+    const host = document.getElementById('canvas-host');
+    W = Math.max(360, Math.min(800, host.clientWidth - 4));
+    p.resizeCanvas(W, H);
+  };
+
+  // 電流フローのアニメーションフェーズ
+  let flowPhase = 0;
+
+  p.draw = () => {
+    // パラメータに応じて dt と時間窓を適応的に更新
+    recomputeTimeScaling();
+
+    for (let i = 0; i < stepsPerFrame; i++) {
+      rk4Step();
+      logState();
+    }
+    updateGraphDisplay();
+    updateTimeInfoDisplay();
+
+    p.background(255);
+
+    // グリッド
+    p.stroke(240);
+    p.strokeWeight(1);
+    for (let gx = 0; gx < W; gx += 40) p.line(gx, 0, gx, H);
+    for (let gy = 0; gy < H; gy += 40) p.line(0, gy, W, gy);
+
+    // 回路レイアウト：低域通過フィルタ表現
+    //   ●─[ L ]─●─[ R ]─●───┬───● +
+    //   │                   │
+    //  [e]                 [C]   v_C (output)
+    //   │                   │
+    //   ●───────────────────┴───● −
+    const margin = 30;
+    const cyTop = 70;
+    const cyBot = H - 75;
+    const cxE = margin + 25;
+    const cxOut = W - margin - 25;
+    const span = cxOut - cxE;
+    const cxL = cxE + span * 0.22;
+    const cxR = cxE + span * 0.48;
+    const cxC = cxE + span * 0.78;
+    const lW = Math.min(70, span * 0.22);
+    const rW = Math.min(70, span * 0.18);
+    const cyMid = (cyTop + cyBot) / 2;
+    const lLeft = cxL - lW / 2, lRight = cxL + lW / 2;
+    const rLeft = cxR - rW / 2, rRight = cxR + rW / 2;
+
+    p.stroke(50);
+    p.strokeWeight(2);
+    p.noFill();
+
+    // === 配線 ===
+    // 上ライン：e+ → L → R → C+ → output(+)
+    p.line(cxE, cyTop, lLeft, cyTop);
+    p.line(lRight, cyTop, rLeft, cyTop);
+    p.line(rRight, cyTop, cxC, cyTop);
+    p.line(cxC, cyTop, cxOut, cyTop);
+    // 下ライン（GND）：e- → C- → output(-)
+    p.line(cxE, cyBot, cxOut, cyBot);
+    // 電源 e の縦配線
+    p.line(cxE, cyTop, cxE, cyMid - 18);
+    p.line(cxE, cyMid + 18, cxE, cyBot);
+    // キャパシタ C の縦配線
+    p.line(cxC, cyTop, cxC, cyMid - 5);
+    p.line(cxC, cyMid + 5, cxC, cyBot);
+
+    // === 電源 e ===
+    const ePos = e >= 0;
+    const longY = ePos ? cyMid - 6 : cyMid + 6;
+    const shortY = ePos ? cyMid + 6 : cyMid - 6;
+    p.strokeWeight(3);
+    p.line(cxE - 12, longY, cxE + 12, longY);
+    p.strokeWeight(2);
+    p.line(cxE - 7, shortY, cxE + 7, shortY);
+    // 入力ラベル
+    p.noStroke();
+    p.fill(50);
+    p.textSize(12);
+    p.textAlign(p.CENTER, p.TOP);
+    p.textStyle(p.BOLD);
+    p.text('e (入力)', cxE, cyBot + 12);
+    p.textStyle(p.NORMAL);
+    p.textSize(11);
+    p.fill(80);
+    p.text(`${e >= 0 ? '+' : '−'}${Math.abs(e)} V`, cxE, cyBot + 28);
+
+    // === インダクタ L ===
+    p.stroke(50);
+    p.strokeWeight(2);
+    p.noFill();
+    const coils = 4;
+    const coilW = lW / coils;
+    for (let k = 0; k < coils; k++) {
+      const cx = lLeft + coilW * (k + 0.5);
+      p.arc(cx, cyTop, coilW * 0.95, 22, p.PI, 0);
+    }
+    p.noStroke();
+    p.fill(50);
+    p.textSize(12);
+    p.textAlign(p.CENTER, p.BOTTOM);
+    p.text(`L = ${(L * 1000) < 1 ? (L * 1e6).toFixed(0) + ' µH' : (L * 1000).toFixed(2) + ' mH'}`, cxL, cyTop - 16);
+
+    // === 抵抗 R ===
+    p.stroke(50);
+    p.strokeWeight(2);
+    p.noFill();
+    const zigs = 6;
+    const zigW = rW / zigs;
+    p.beginShape();
+    p.vertex(rLeft, cyTop);
+    for (let k = 0; k < zigs; k++) {
+      const xi = rLeft + zigW * (k + 0.5);
+      const yi = cyTop + (k % 2 === 0 ? -8 : 8);
+      p.vertex(xi, yi);
+    }
+    p.vertex(rRight, cyTop);
+    p.endShape();
+    p.noStroke();
+    p.fill(50);
+    p.textSize(12);
+    p.textAlign(p.CENTER, p.BOTTOM);
+    p.text(`R = ${fmtR(R)}`, cxR, cyTop - 16);
+
+    // === キャパシタ C（縦、平行プレート）===
+    const plateLen = 30;
+    p.stroke(50);
+    p.strokeWeight(3);
+    p.line(cxC - plateLen / 2, cyMid - 5, cxC + plateLen / 2, cyMid - 5);
+    p.line(cxC - plateLen / 2, cyMid + 5, cxC + plateLen / 2, cyMid + 5);
+    // 充電量の可視化
+    const V_REF = 20;
+    const vRel = Math.max(-1, Math.min(1, vC / V_REF));
+    if (Math.abs(vRel) > 0.01) {
+      p.noStroke();
+      const intensity = Math.abs(vRel) * 0.6;
+      const topColor = vRel > 0 ? [220, 60, 60, 255 * intensity] : [60, 60, 220, 255 * intensity];
+      const botColor = vRel > 0 ? [60, 60, 220, 255 * intensity] : [220, 60, 60, 255 * intensity];
+      p.fill(...topColor);
+      p.rect(cxC - plateLen / 2, cyMid - 9, plateLen, 3);
+      p.fill(...botColor);
+      p.rect(cxC - plateLen / 2, cyMid + 6, plateLen, 3);
+    }
+    // C ラベル
+    p.noStroke();
+    p.fill(50);
+    p.textSize(12);
+    p.textAlign(p.LEFT, p.CENTER);
+    p.text(`C = ${(C * 1e6) < 1 ? (C * 1e9).toFixed(1) + ' nF' : (C * 1e6).toFixed(2) + ' µF'}`, cxC + plateLen / 2 + 6, cyMid + 22);
+
+    // === 出力端子（v_C, 右側）===
+    p.fill(50);
+    p.noStroke();
+    p.ellipse(cxOut, cyTop, 8, 8);
+    p.ellipse(cxOut, cyBot, 8, 8);
+    // + / − ラベル
+    p.textSize(14);
+    p.textStyle(p.BOLD);
+    p.textAlign(p.LEFT, p.CENTER);
+    p.fill(220, 60, 60);
+    p.text('+', cxOut + 10, cyTop);
+    p.fill(60, 60, 220);
+    p.text('−', cxOut + 10, cyBot);
+    p.textStyle(p.NORMAL);
+    // 「出力 v_C」ラベル
+    p.fill(20, 110, 60);
+    p.textSize(13);
+    p.textStyle(p.BOLD);
+    p.textAlign(p.RIGHT, p.CENTER);
+    p.text('v_C (出力)', cxOut - 14, cyMid - 8);
+    p.textStyle(p.NORMAL);
+    p.textSize(13);
+    p.text(`${vC.toFixed(3)} V`, cxOut - 14, cyMid + 10);
+
+    // === 電流フロー可視化（点が内ループを移動）===
+    const sgnI = Math.sign(iL);
+    const visMag = Math.min(2, Math.sqrt(Math.abs(iL) * 200));
+    flowPhase += sgnI * visMag * 0.02;
+    if (Math.abs(iL) > 1e-5) {
+      const wH = cxC - cxE;
+      const hV = cyBot - cyTop;
+      const total = 2 * (wH + hV);
+      const numDots = 16;
+      const dotR = 3;
+      for (let k = 0; k < numDots; k++) {
+        let s = ((k / numDots) * total + flowPhase * 30) % total;
+        if (s < 0) s += total;
+        const dir = iL > 0 ? 1 : -1;
+        if (dir < 0) s = total - s;
+        let px, py;
+        // 経路（i>0 で時計回り）：上辺(e→C) → 右辺(C上→C下) → 下辺(C→e) → 左辺(e下→e上)
+        if (s < wH) {
+          px = cxE + s; py = cyTop;
+        } else if (s < wH + hV) {
+          px = cxC; py = cyTop + (s - wH);
+        } else if (s < 2 * wH + hV) {
+          px = cxC - (s - wH - hV); py = cyBot;
+        } else {
+          px = cxE; py = cyBot - (s - 2 * wH - hV);
+        }
+        p.noStroke();
+        p.fill(20, 130, 230);
+        p.ellipse(px, py, dotR * 2, dotR * 2);
+      }
+    }
+
+    // === 電流方向矢印（L と R の間の上）===
+    if (Math.abs(iL) > 1e-5) {
+      p.stroke(20, 130, 230);
+      p.strokeWeight(2);
+      p.fill(20, 130, 230);
+      const ay = cyTop - 38;
+      const ax = (lRight + rLeft) / 2;
+      const dirSign = iL > 0 ? 1 : -1;
+      p.line(ax - 14 * dirSign, ay, ax + 14 * dirSign, ay);
+      p.line(ax + 14 * dirSign, ay, ax + 7 * dirSign, ay - 4);
+      p.line(ax + 14 * dirSign, ay, ax + 7 * dirSign, ay + 4);
+      p.noStroke();
+      p.textSize(10);
+      p.textAlign(p.CENTER, p.BOTTOM);
+      p.text(`i = ${fmtCurrent(iL)}`, ax, ay - 4);
+    }
+
+    // === ステータス表示（左上）===
+    p.noStroke();
+    p.fill(60);
+    p.textSize(11);
+    p.textAlign(p.LEFT, p.TOP);
+    p.text(`v_C = ${vC.toFixed(3)} V`, 8, 8);
+    p.text(`i = ${fmtCurrent(iL)}`,     8, 22);
+    p.text(`t = ${fmtTime(t)}`,         8, 36);
+
+    p.textAlign(p.RIGHT, p.TOP);
+    p.fill(150);
+    p.text(`f₀ = ${(1 / (2 * Math.PI * Math.sqrt(L * C))).toFixed(0)} Hz`, W - 8, 8);
+  };
+};
+
+new p5(sketch);
+
+// ============================================================
+// イベントハンドラ
+// ============================================================
+function setE(newE) {
+  e = newE;
+  ['u-neg', 'u-zero', 'u-pos'].forEach(id => {
+    document.getElementById(id).classList.remove('active');
+  });
+  if (newE < 0) document.getElementById('u-neg').classList.add('active');
+  else if (newE > 0) document.getElementById('u-pos').classList.add('active');
+  else document.getElementById('u-zero').classList.add('active');
+}
+
+document.getElementById('u-neg').onclick = () => setE(-10);
+document.getElementById('u-zero').onclick = () => setE(0);
+document.getElementById('u-pos').onclick = () => setE(+10);
+
+document.getElementById('reset').onclick = () => {
+  vC = 0; iL = 0; t = 0;
+  history.t.length = 0;
+  history.vC.length = 0;
+  history.vR.length = 0;
+  history.vL.length = 0;
+  history.e.length = 0;
+  history.t.push(0); history.vC.push(0); history.vR.push(0); history.vL.push(0); history.e.push(0);
+  yRange = 2.5;
+  setE(0);
+};
+
+// L: ログスケール、スライダー 0–100 を 0.1〜100 mH にマップ（log10 範囲 -1〜2）
+function lFromSlider(s) { return Math.pow(10, (s / 100) * 3 - 1); }  // mH
+// C: ログスケール、スライダー 0–100 を 0.01〜100 µF にマップ（log10 範囲 -2〜2）
+function cFromSlider(s) { return Math.pow(10, (s / 100) * 4 - 2); }  // µF
+
+['m', 'd', 'k'].forEach(key => {
+  const slider = document.getElementById(`${key}-slider`);
+  const val = document.getElementById(`${key}-val`);
+  slider.addEventListener('input', () => {
+    const sv = parseFloat(slider.value);
+    if (key === 'm') {
+      const lmH = lFromSlider(sv);
+      L = lmH * 1e-3;  // SI: H
+      val.textContent = lmH < 1 ? lmH.toFixed(3) : lmH.toFixed(2);
+    } else if (key === 'd') {
+      R = sv;          // SI: Ω
+      val.textContent = R.toFixed(0);
+      const unitEl = document.getElementById('d-unit');
+      if (unitEl) unitEl.textContent = R >= 1000 ? 'kΩ' : 'Ω';
+      // R≥1000 のときは表示も kΩ に切替
+      if (R >= 1000) val.textContent = (R / 1000).toFixed(2);
+    } else if (key === 'k') {
+      const cuF = cFromSlider(sv);
+      C = cuF * 1e-6;  // SI: F
+      val.textContent = cuF < 1 ? cuF.toFixed(3) : cuF.toFixed(2);
+    }
+    updateInfo();
+    recomputeTimeScaling();
+  });
+});
+
+document.getElementById('tw-slider').addEventListener('input', (ev) => {
+  tWindowPeriods = parseFloat(ev.target.value);
+  document.getElementById('tw-val').textContent = tWindowPeriods.toString();
+  recomputeTimeScaling();
+  while (history.t.length > 0 && history.t[0] < t - tWindowSec) {
+    history.t.shift();
+    history.vC.shift();
+    history.vR.shift();
+    history.vL.shift();
+    history.e.shift();
+  }
+});
+
+const curveMap = { x: xCurve, v: vCurve, a: aCurve, u: uCurve };
+['x', 'v', 'a', 'u'].forEach(key => {
+  const cb = document.getElementById(`show-${key}`);
+  cb.addEventListener('change', () => {
+    showFlags[key] = cb.checked;
+    curveMap[key].setAttribute({ visible: cb.checked });
+  });
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowLeft') setE(-10);
+  else if (ev.key === 'ArrowRight') setE(+10);
+  else if (ev.key === 'ArrowDown' || ev.key === '0') setE(0);
+  else if (ev.key === 'r' || ev.key === 'R') document.getElementById('reset').click();
+});
+
+updateInfo();
+</script>
+</body>
+</html>
