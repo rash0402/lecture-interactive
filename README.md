@@ -1,2 +1,35 @@
-# lecture-interactive
-Interactive physics simulators for engineering lectures (Tokyo Denki University)
+# Lecture Interactive Simulators
+
+東京電機大学・五十嵐研究室の講義で使用するインタラクティブ物理シミュレータ集。
+ブラウザで動く self-contained HTML として配布しています。
+
+## 自動制御 (Automatic Control)
+
+| 回 | タイトル | リンク |
+| --- | --- | --- |
+| AC-03 | バネ-マス-ダンパ系（2 次系）— インタラクティブシミュレータ | [▶ 起動](https://rash0402.github.io/lecture-interactive/ac/03-mass-spring-damper.html) |
+
+## 使い方
+
+各リンクをクリックするとブラウザで起動します。スマートフォンでも動作します。
+
+### 操作（バネ-マス-ダンパ系）
+
+- **u = ±10 / 0**: ステップ入力（外力）の切替
+- **M / D / K スライダー**: 質量・粘性・剛性の調整
+- **時間窓スライダー**: グラフ表示の時間範囲（2〜60 秒）
+- **ワークスペース ± スライダー**: 物理エッジ（壁）の位置（5〜500 m）
+- **チェックボックス**: 位置 x / 速度 v / 加速度 a / 入力 u の表示切替
+- **キーボード**: ←/→ で u 切替、↓ または 0 でゼロ、R でリセット
+
+## オフライン利用
+
+HTML ファイル自体をダウンロードして使うこともできます。初回起動時のみ p5.js / JSXGraph の CDN ロードでネット接続が必要です（以降はブラウザキャッシュで動作）。
+
+## ライセンス
+
+[MIT License](LICENSE)
+
+## 著作
+
+Hiroshi Igarashi (五十嵐 洋) — 東京電機大学

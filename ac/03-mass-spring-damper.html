@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>バネ-マス-ダンパ系インタラクティブ — AC-03</title>
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsxgraph@1.10.1/distrib/jsxgraph.css">
+<script src="https://cdn.jsdelivr.net/npm/jsxgraph@1.10.1/distrib/jsxgraphcore.js"></script>
+<style>
+  :root {
+    --accent: #2563eb;
+    --accent-dark: #1e40af;
+    --border: #d4d4d8;
+    --bg: #fff;
+    --muted: #6b7280;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg);
+    font-family: -apple-system, "Helvetica Neue", "Hiragino Sans", "Meiryo UI", sans-serif;
+    color: #18181b;
+    overflow-x: hidden;
+  }
+  .wrap { padding: 12px 16px; max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 16px; margin: 0 0 8px; color: #27272a; font-weight: 600; }
+  .eq { font-size: 14px; color: var(--muted); margin-bottom: 12px; font-style: italic; }
+  .panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .panel {
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px; background: #fafafa;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .panel h2 { font-size: 12px; margin: 0 0 6px; color: var(--muted); font-weight: 500; }
+  #canvas-host { display: flex; justify-content: center; overflow: hidden; }
+  #graph {
+    width: 100%; height: 300px; background: #fff; border-radius: 4px;
+    overflow: hidden; position: relative;
+  }
+  .tw-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 6px; font-size: 12px; color: #3f3f46;
+  }
+  .tw-row input[type=range] { flex: 1; }
+  .legend {
+    display: flex; gap: 12px; flex-wrap: wrap;
+    font-size: 12px; margin-bottom: 4px; color: #3f3f46;
+  }
+  .legend label {
+    display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; user-select: none;
+  }
+  .legend input[type=checkbox] { margin: 0 2px 0 0; }
+  .swatch {
+    display: inline-block; width: 14px; height: 3px;
+    vertical-align: middle; margin-right: 2px;
+  }
+  .swatch.dashed {
+    background: repeating-linear-gradient(to right,
+      #ff7f0e 0, #ff7f0e 4px, transparent 4px, transparent 7px) !important;
+  }
+
+  .controls {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 16px; margin-bottom: 10px;
+  }
+  .slider-group label {
+    display: flex; justify-content: space-between;
+    font-size: 13px; margin-bottom: 4px; color: #3f3f46;
+  }
+  .slider-group .v { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent-dark); }
+  .slider-group input[type=range] { width: 100%; }
+
+  .button-row {
+    display: flex; gap: 8px; justify-content: center;
+    margin-top: 8px; flex-wrap: wrap;
+  }
+  button {
+    padding: 8px 18px; font-size: 14px;
+    border: 1px solid #a1a1aa; background: #f4f4f5;
+    border-radius: 6px; cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  button:hover { background: #e4e4e7; }
+  button.active {
+    background: var(--accent); color: white;
+    border-color: var(--accent-dark);
+  }
+  button.reset { margin-left: 12px; background: #fff5f5; border-color: #fca5a5; color: #b91c1c; }
+  button.reset:hover { background: #fee2e2; }
+
+  .info {
+    margin-top: 10px; padding: 8px 12px;
+    background: #f4f4f5; border-radius: 6px;
+    font-size: 13px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .info .mode { font-weight: 600; margin-left: 8px; }
+  .mode-ok { color: #15803d; }
+  .mode-osc { color: #c2410c; }
+  .mode-1st { color: #6d28d9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>バネ-マス-ダンパ系（2次系） — インタラクティブシミュレータ</h1>
+  <div class="eq">M·ẍ(t) + D·ẋ(t) + K·x(t) = u(t)</div>
+
+  <div class="panels">
+    <div class="panel">
+      <h2>物理アニメーション</h2>
+      <div id="canvas-host"></div>
+      <div class="tw-row">
+        <label>ワークスペース ±</label>
+        <input type="range" id="ws-slider" min="5" max="500" step="5" value="50">
+        <span class="v" id="ws-val">50</span> m
+      </div>
+    </div>
+    <div class="panel">
+      <h2>時刻歴グラフ</h2>
+      <div class="legend">
+        <label><input type="checkbox" id="show-x" checked><span class="swatch" style="background:#1f77b4"></span>位置 x [m]</label>
+        <label><input type="checkbox" id="show-v"><span class="swatch" style="background:#2ca02c"></span>速度 v [m/s]</label>
+        <label><input type="checkbox" id="show-a"><span class="swatch" style="background:#9467bd"></span>加速度 a [m/s²]</label>
+        <label><input type="checkbox" id="show-u" checked><span class="swatch dashed" style="background:#ff7f0e"></span>入力 u</label>
+      </div>
+      <div id="graph" class="jxgbox"></div>
+      <div class="tw-row">
+        <label>時間窓</label>
+        <input type="range" id="tw-slider" min="2" max="60" step="1" value="10">
+        <span class="v" id="tw-val">10</span> s
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="slider-group">
+      <label>質量 M <span class="v" id="m-val">1.00</span> kg</label>
+      <input type="range" id="m-slider" min="0.01" max="5" step="0.01" value="1.0">
+    </div>
+    <div class="slider-group">
+      <label>粘性 D <span class="v" id="d-val">0.50</span> N·s/m</label>
+      <input type="range" id="d-slider" min="0" max="3" step="0.05" value="0.5">
+    </div>
+    <div class="slider-group">
+      <label>剛性 K <span class="v" id="k-val">1.00</span> N/m</label>
+      <input type="range" id="k-slider" min="0" max="5" step="0.1" value="1.0">
+    </div>
+  </div>
+
+  <div class="button-row">
+    <button id="u-neg">u = −10</button>
+    <button id="u-zero" class="active">u = 0</button>
+    <button id="u-pos">u = +10</button>
+    <button id="reset" class="reset">Reset</button>
+  </div>
+
+  <div class="info" id="info">
+    ω<sub>n</sub> = <span id="wn-val">1.000</span> rad/s,
+    ζ = <span id="zeta-val">0.250</span>
+    <span class="mode" id="mode-val">不足減衰</span>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// 状態と物理パラメータ
+// ============================================================
+let M = 1.0, D = 0.5, K = 1.0;
+let x = 0, v = 0;
+let u = 0;
+let t = 0;
+const dt = 0.005;
+const stepsPerFrame = 4;
+let tWindow = 10;  // 表示する時間窓 [s]（UI から変更可能）
+let X_LIMIT = 50;  // 環境エッジ [m]（UI で変更可能。これを超えると壁としてクリップ。モデルビュー・グラフ共通）
+
+const history = { t: [0], x: [0], v: [0], a: [0], u: [0] };  // 初期点を入れて空グラフを回避
+
+// 各curveの可視状態（チェックボックスと連動）
+const showFlags = { x: true, v: false, a: false, u: true };
+
+// ============================================================
+// JSXGraph（時刻歴グラフ）
+// ============================================================
+const board = JXG.JSXGraph.initBoard('graph', {
+  boundingbox: [0, 2.5, tWindow, -2.5],
+  axis: true,
+  showCopyright: false,
+  showNavigation: false,
+  defaultAxes: {
+    x: { ticks: { majorHeight: 6, drawLabels: true, label: { fontSize: 10, offset: [0, -2] } } },
+    y: { ticks: { majorHeight: 6, drawLabels: true, label: { fontSize: 10 } } }
+  },
+  pan: { enabled: false },
+  zoom: { enabled: false },
+  keepAspectRatio: false
+});
+const xCurve = board.create('curve', [[], []], {
+  strokeColor: '#1f77b4', strokeWidth: 2.5, name: 'x'
+});
+const vCurve = board.create('curve', [[], []], {
+  strokeColor: '#2ca02c', strokeWidth: 1.8, name: 'v', visible: false
+});
+const aCurve = board.create('curve', [[], []], {
+  strokeColor: '#9467bd', strokeWidth: 1.8, name: 'a', visible: false
+});
+const uCurve = board.create('curve', [[], []], {
+  strokeColor: '#ff7f0e', strokeWidth: 1.5, dash: 2, name: 'u'
+});
+// ワークスペース境界（±X_LIMIT）を示す水平線（x 表示時のみ可視）
+const limitTopCurve = board.create('curve', [[], []], {
+  strokeColor: '#dc2626', strokeWidth: 1, dash: 3, name: '+limit', highlight: false
+});
+const limitBotCurve = board.create('curve', [[], []], {
+  strokeColor: '#dc2626', strokeWidth: 1, dash: 3, name: '-limit', highlight: false
+});
+
+let yRange = 2.5;
+
+// 履歴に状態を追加し、時間窓を超えた古いデータを削除（毎物理ステップ呼ばれるが、
+// サンプリングを間引いて履歴サイズを抑える）
+let logCounter = 0;
+function logState() {
+  logCounter++;
+  if (logCounter % 4 !== 0) return;  // 4 物理ステップに 1 回 = ~50 Hz サンプリング
+  const a = (u - D * v - K * x) / M;  // 現在の加速度を計算
+  history.t.push(t);
+  history.x.push(x);
+  history.v.push(v);
+  history.a.push(a);
+  history.u.push(u);
+  while (history.t.length > 0 && history.t[0] < t - tWindow) {
+    history.t.shift();
+    history.x.shift();
+    history.v.shift();
+    history.a.shift();
+    history.u.shift();
+  }
+}
+
+// グラフ表示の更新（毎フレーム呼ばれるが、内部でスロットリング）
+let graphFrame = 0;
+function updateGraphDisplay() {
+  graphFrame++;
+  if (graphFrame % 2 !== 0) return;  // 2 フレームに 1 回 = ~30 Hz
+
+  // Y軸オートスケール — 表示中の curve のみを考慮
+  let maxAbs = 1.2;
+  if (showFlags.x) for (const xi of history.x) maxAbs = Math.max(maxAbs, Math.abs(xi));
+  if (showFlags.v) for (const vi of history.v) maxAbs = Math.max(maxAbs, Math.abs(vi));
+  if (showFlags.a) for (const ai of history.a) maxAbs = Math.max(maxAbs, Math.abs(ai));
+  if (showFlags.u) for (const ui of history.u) maxAbs = Math.max(maxAbs, Math.abs(ui));
+  // x 表示中は X_LIMIT * 1.05 で cap（壁プラトーが見えるように）
+  const cap = showFlags.x ? X_LIMIT * 1.05 : Infinity;
+  const yTarget = Math.min(cap, Math.max(1.2, maxAbs * 1.2));
+  // 上方向は即時追従（curve が画面外に飛び出すのを防ぐ）、下方向のみ滑らかに縮小
+  if (yTarget > yRange) {
+    yRange = yTarget;
+  } else {
+    yRange += (yTarget - yRange) * 0.05;
+  }
+
+  // X軸: 実時刻ベースのスライディングウィンドウ
+  const tEnd = Math.max(t, tWindow);
+  const tStart = tEnd - tWindow;
+
+  xCurve.dataX = history.t;
+  xCurve.dataY = history.x;
+  vCurve.dataX = history.t;
+  vCurve.dataY = history.v;
+  aCurve.dataX = history.t;
+  aCurve.dataY = history.a;
+  uCurve.dataX = history.t;
+  uCurve.dataY = history.u;
+
+  // ±X_LIMIT の水平線（x 表示中かつ y範囲がそれを含むときに描画）
+  const showLimit = showFlags.x && yRange >= X_LIMIT * 0.99;
+  limitTopCurve.setAttribute({ visible: showLimit });
+  limitBotCurve.setAttribute({ visible: showLimit });
+  if (showLimit) {
+    const tEnd2 = Math.max(t, tWindow);
+    const tStart2 = tEnd2 - tWindow;
+    limitTopCurve.dataX = [tStart2, tEnd2];
+    limitTopCurve.dataY = [X_LIMIT, X_LIMIT];
+    limitBotCurve.dataX = [tStart2, tEnd2];
+    limitBotCurve.dataY = [-X_LIMIT, -X_LIMIT];
+  }
+
+  board.setBoundingBox([tStart, yRange, tEnd, -yRange], false);
+  board.update();
+}
+
+// ============================================================
+// RK4 数値積分
+// ============================================================
+function deriv(xi, vi) {
+  return [vi, (u - D * vi - K * xi) / M];
+}
+
+function rk4Step() {
+  const k1 = deriv(x, v);
+  const k2 = deriv(x + 0.5 * dt * k1[0], v + 0.5 * dt * k1[1]);
+  const k3 = deriv(x + 0.5 * dt * k2[0], v + 0.5 * dt * k2[1]);
+  const k4 = deriv(x + dt * k3[0], v + dt * k3[1]);
+  x += (dt / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+  v += (dt / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+  t += dt;
+
+  // 数値発散ガード
+  if (!isFinite(x) || Math.abs(x) > 1e6) { x = 0; v = 0; }
+
+  // 環境エッジ（壁）でクリップ — 非弾性壁。v は常に 0（反発なし）
+  if (x > X_LIMIT)  { x = X_LIMIT;  v = 0; }
+  if (x < -X_LIMIT) { x = -X_LIMIT; v = 0; }
+}
+
+// ============================================================
+// 表示情報の更新
+// ============================================================
+function updateInfo() {
+  const omega_n = Math.sqrt(K / M);
+  const zeta = K === 0 ? null : D / (2 * Math.sqrt(K * M));
+  const wnEl = document.getElementById('wn-val');
+  const zEl  = document.getElementById('zeta-val');
+  const mEl  = document.getElementById('mode-val');
+
+  wnEl.textContent = omega_n.toFixed(3);
+  if (K === 0) {
+    zEl.textContent = '—';
+    mEl.textContent = '1次系（バネなし）';
+    mEl.className = 'mode mode-1st';
+  } else {
+    zEl.textContent = zeta.toFixed(3);
+    if (Math.abs(zeta - 1) < 0.02) {
+      mEl.textContent = '臨界減衰';
+      mEl.className = 'mode mode-ok';
+    } else if (zeta < 1) {
+      mEl.textContent = '不足減衰（振動）';
+      mEl.className = 'mode mode-osc';
+    } else {
+      mEl.textContent = '過減衰';
+      mEl.className = 'mode mode-ok';
+    }
+  }
+}
+
+// ============================================================
+// p5.js（物理アニメーション）— instance mode
+// ============================================================
+const sketch = (p) => {
+  let W = 520;  // setup でホスト幅に合わせて再計算
+  const H = 320;
+  // 物理座標 [m] でのワークスペース半幅 — X_LIMIT で固定（毎フレーム代入）
+  let xView = X_LIMIT;
+
+  p.setup = () => {
+    const host = document.getElementById('canvas-host');
+    W = Math.max(360, Math.min(800, host.clientWidth - 4));
+    const cnv = p.createCanvas(W, H);
+    cnv.parent('canvas-host');
+  };
+
+  p.windowResized = () => {
+    const host = document.getElementById('canvas-host');
+    W = Math.max(360, Math.min(800, host.clientWidth - 4));
+    p.resizeCanvas(W, H);
+  };
+
+  p.draw = () => {
+    // 物理ステップを進める（描画フレームより細かく）
+    for (let i = 0; i < stepsPerFrame; i++) {
+      rk4Step();
+      logState();
+    }
+    updateGraphDisplay();
+
+    // ビュー範囲は X_LIMIT で固定（auto-zoom 廃止）
+    // 物理クリップ・グラフ・canvas が同じ workspace 範囲を共有することで
+    // 「等速度なのに加速して見える」視覚的バイアスを排除
+    xView = X_LIMIT;
+
+    // 背景
+    p.background(255);
+
+    // グリッド（薄く）
+    p.stroke(240);
+    p.strokeWeight(1);
+    for (let gx = 0; gx < W; gx += 40) p.line(gx, 0, gx, H);
+    for (let gy = 0; gy < H; gy += 40) p.line(0, gy, W, gy);
+
+    const cy = H * 0.55;
+    const wallX = 50;
+    const massSize = 46;
+    const workLeft = wallX + 80;
+    const workRight = W - 30;
+
+    // 地面（ハッチング）
+    p.stroke(140);
+    p.strokeWeight(1);
+    p.line(0, cy + 30, W, cy + 30);
+    for (let xi = 0; xi < W; xi += 14) {
+      p.line(xi, cy + 30, xi - 9, cy + 42);
+    }
+
+    // 壁
+    p.line(wallX, cy - 60, wallX, cy + 30);
+    for (let yi = cy - 56; yi < cy + 30; yi += 10) {
+      p.line(wallX, yi, wallX - 11, yi + 9);
+    }
+
+    // 質点位置（環境エッジでクリップ）
+    const xClipped = p.constrain(x, -xView, xView);
+    const massCx = p.map(xClipped, -xView, xView, workLeft + massSize/2, workRight - massSize/2);
+
+    // バネ（壁→質点 上段）
+    const springY = cy - 14;
+    const sStart = wallX;
+    const sEnd = massCx - massSize/2;
+    p.stroke(80);
+    p.strokeWeight(2);
+    p.noFill();
+    p.beginShape();
+    p.vertex(sStart, springY);
+    p.vertex(sStart + 6, springY);
+    const coils = 12;
+    for (let i = 0; i < coils; i++) {
+      const a = (i + 0.25) / coils;
+      const b = (i + 0.75) / coils;
+      p.vertex(p.lerp(sStart + 6, sEnd - 6, a), springY - 9);
+      p.vertex(p.lerp(sStart + 6, sEnd - 6, b), springY + 9);
+    }
+    p.vertex(sEnd - 6, springY);
+    p.vertex(sEnd, springY);
+    p.endShape();
+
+    // ダンパ（壁→質点 下段、シリンダ + ピストン）
+    const dY = cy + 14;
+    const cylL = sStart;
+    const cylLen = 56;
+    const cylR = cylL + cylLen;
+    const pEnd = massCx - massSize/2;
+    p.stroke(80);
+    p.strokeWeight(2);
+    p.line(cylL, dY - 10, cylR, dY - 10);
+    p.line(cylL, dY + 10, cylR, dY + 10);
+    p.line(cylR, dY - 10, cylR, dY + 10);
+    // ピストンロッド
+    p.line(cylL + 18, dY, pEnd, dY);
+    // ピストン頭（シリンダ内）
+    p.strokeWeight(3);
+    p.line(cylL + 18, dY - 8, cylL + 18, dY + 8);
+
+    // 質点
+    p.fill(70, 130, 200);
+    p.stroke(40, 80, 140);
+    p.strokeWeight(2);
+    p.rect(massCx - massSize/2, cy - massSize/2, massSize, massSize, 4);
+    // 質点ラベル
+    p.noStroke();
+    p.fill(255);
+    p.textSize(15);
+    p.textAlign(p.CENTER, p.CENTER);
+    p.textStyle(p.BOLD);
+    p.text('M', massCx, cy);
+    p.textStyle(p.NORMAL);
+
+    // 力 u の矢印（質点上部）
+    if (u !== 0) {
+      const dir = Math.sign(u);
+      const len = 70;
+      const ay = cy - massSize/2 - 22;
+      const aStart = massCx;
+      const aEnd = massCx + dir * len;
+      p.stroke(220, 60, 60);
+      p.strokeWeight(3);
+      p.line(aStart, ay, aEnd, ay);
+      p.line(aEnd, ay, aEnd - dir * 12, ay - 6);
+      p.line(aEnd, ay, aEnd - dir * 12, ay + 6);
+      p.noStroke();
+      p.fill(220, 60, 60);
+      p.textSize(13);
+      p.textAlign(p.CENTER);
+      p.textStyle(p.BOLD);
+      p.text(`u = ${u > 0 ? '+' : '−'}${Math.abs(u)}`, (aStart + aEnd) / 2, ay - 8);
+      p.textStyle(p.NORMAL);
+    }
+
+    // 原点マーク（地面に小さな三角）
+    const originPx = p.map(0, -xView, xView, workLeft + massSize/2, workRight - massSize/2);
+    p.stroke(160);
+    p.strokeWeight(1);
+    p.fill(160);
+    p.triangle(originPx, cy + 30, originPx - 4, cy + 36, originPx + 4, cy + 36);
+    p.noStroke();
+    p.fill(120);
+    p.textSize(10);
+    p.textAlign(p.CENTER);
+    p.text('x = 0', originPx, cy + 50);
+
+    // ステータス表示（左上）
+    p.noStroke();
+    p.fill(60);
+    p.textSize(11);
+    p.textAlign(p.LEFT);
+    p.text(`x = ${x.toFixed(3)} m`, 8, 14);
+    p.text(`v = ${v.toFixed(3)} m/s`, 8, 28);
+    p.text(`t = ${t.toFixed(2)} s`, 8, 42);
+    // ワークスペース範囲表示（右上）
+    p.textAlign(p.RIGHT);
+    p.fill(150);
+    p.text(`workspace: ±${X_LIMIT} m`, W - 8, 14);
+
+    // 壁ヒット表示（物理クリップ発動中）
+    const atWallRight = x >= X_LIMIT - 0.001;
+    const atWallLeft  = x <= -X_LIMIT + 0.001;
+    if (atWallRight || atWallLeft) {
+      // 壁を赤くハイライト
+      p.stroke(220, 60, 60);
+      p.strokeWeight(4);
+      const wallPx = atWallRight ? workRight - massSize/2 + 2 : workLeft + massSize/2 - 2;
+      p.line(wallPx, cy - 50, wallPx, cy + 30);
+      // 「壁」ラベル
+      p.noStroke();
+      p.fill(220, 60, 60);
+      p.textSize(13);
+      p.textStyle(p.BOLD);
+      p.textAlign(p.CENTER);
+      p.text('壁', wallPx + (atWallRight ? -14 : 14), cy - 56);
+      p.textStyle(p.NORMAL);
+    }
+  };
+};
+
+new p5(sketch);
+
+// ============================================================
+// イベントハンドラ
+// ============================================================
+function setU(newU) {
+  u = newU;
+  ['u-neg', 'u-zero', 'u-pos'].forEach(id => {
+    document.getElementById(id).classList.remove('active');
+  });
+  if (newU < 0) document.getElementById('u-neg').classList.add('active');
+  else if (newU > 0) document.getElementById('u-pos').classList.add('active');
+  else document.getElementById('u-zero').classList.add('active');
+}
+
+document.getElementById('u-neg').onclick = () => setU(-10);
+document.getElementById('u-zero').onclick = () => setU(0);
+document.getElementById('u-pos').onclick = () => setU(+10);
+
+document.getElementById('reset').onclick = () => {
+  x = 0; v = 0; t = 0;
+  history.t.length = 0;
+  history.x.length = 0;
+  history.v.length = 0;
+  history.a.length = 0;
+  history.u.length = 0;
+  history.t.push(0); history.x.push(0); history.v.push(0); history.a.push(0); history.u.push(0);
+  yRange = 2.5;
+  setU(0);
+};
+
+// 時間窓スライダー
+document.getElementById('tw-slider').addEventListener('input', (e) => {
+  tWindow = parseFloat(e.target.value);
+  document.getElementById('tw-val').textContent = tWindow.toString();
+  // 新しい時間窓に合わせて履歴を即時トリム
+  while (history.t.length > 0 && history.t[0] < t - tWindow) {
+    history.t.shift();
+    history.x.shift();
+    history.v.shift();
+    history.a.shift();
+    history.u.shift();
+  }
+});
+
+// curve 表示チェックボックス
+const curveMap = { x: xCurve, v: vCurve, a: aCurve, u: uCurve };
+['x', 'v', 'a', 'u'].forEach(key => {
+  const cb = document.getElementById(`show-${key}`);
+  cb.addEventListener('change', () => {
+    showFlags[key] = cb.checked;
+    curveMap[key].setAttribute({ visible: cb.checked });
+  });
+});
+
+// ワークスペース幅スライダー（環境エッジ ±X_LIMIT）
+document.getElementById('ws-slider').addEventListener('input', (e) => {
+  X_LIMIT = parseFloat(e.target.value);
+  document.getElementById('ws-val').textContent = X_LIMIT.toString();
+  // 縮めた場合は現在の x を即時クリップ
+  if (x > X_LIMIT)  { x = X_LIMIT;  if (v > 0) v = 0; }
+  if (x < -X_LIMIT) { x = -X_LIMIT; if (v < 0) v = 0; }
+});
+
+['m', 'd', 'k'].forEach(key => {
+  const slider = document.getElementById(`${key}-slider`);
+  const val = document.getElementById(`${key}-val`);
+  slider.addEventListener('input', () => {
+    const newVal = parseFloat(slider.value);
+    if (key === 'm') M = newVal;
+    if (key === 'd') D = newVal;
+    if (key === 'k') K = newVal;
+    val.textContent = newVal.toFixed(2);
+    updateInfo();
+  });
+});
+
+// キーボードショートカット（オプション）
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') setU(-10);
+  else if (e.key === 'ArrowRight') setU(+10);
+  else if (e.key === 'ArrowDown' || e.key === '0') setU(0);
+  else if (e.key === 'r' || e.key === 'R') document.getElementById('reset').click();
+});
+
+updateInfo();
+</script>
+</body>
+</html>
